@@ -1,17 +1,17 @@
-﻿# 编译产物
+﻿# Build artifacts
 *.exe
 !doubaoime.exe
 
-# 运行时依赖
+# Runtime dependencies - opus.dll is embedded via //go:embed in dll.go, needs versioning
 *.dll
+!opus.dll
 
-
-# 系统文件
+# System files
 *.log
 *.raw
 *.wav
 
-# 敏感凭证
+# Credentials
 reg.json
 
 # IDE
@@ -19,10 +19,6 @@ reg.json
 .idea/
 *.swp
 
-# 临时文件
+# Temp
 *.py
 *.zip
-
-# 嵌入在 opusenc/dll.go 中，不单独分发
-
-opusenc/opus.dll
