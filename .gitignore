@@ -1,0 +1,28 @@
+﻿# 编译产物
+*.exe
+!doubaoime.exe
+
+# 运行时依赖
+*.dll
+
+
+# 系统文件
+*.log
+*.raw
+*.wav
+
+# 敏感凭证
+reg.json
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# 临时文件
+*.py
+*.zip
+
+# 嵌入在 opusenc/dll.go 中，不单独分发
+
+opusenc/opus.dll

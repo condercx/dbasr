@@ -1,0 +1,188 @@
+﻿package device
+
+import (
+	"crypto/md5"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const (
+	RegisterURL = "https://log.snssdk.com/service/2/device_register/"
+	SettingsURL = "https://is.snssdk.com/service/settings/v3/"
+	AppID       = 401734
+)
+
+type DeviceCredentials struct {
+	DeviceID   string `json:"device_id"`
+	InstallID  string `json:"install_id"`
+	CDID       string `json:"cdid"`
+	OpenUDID   string `json:"openudid"`
+	ClientUDID string `json:"clientudid"`
+	Token      string `json:"token"`
+}
+
+func NewCredentials() *DeviceCredentials {
+	return &DeviceCredentials{
+		CDID:       uuidV4(),
+		OpenUDID:   randomHex(8),
+		ClientUDID: uuidV4(),
+	}
+}
+
+func ua() string {
+	return "com.bytedance.android.doubaoime/100311008 (Linux; U; Android 9; zh_CN; Redmi Note 7; Build/PKQ1.181121.001; Cronet/TTNetVersion:94cf429a 2025-11-17 QuicVersion:1f89f732 2025-05-08)"
+}
+
+func uuidV4() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func (c *DeviceCredentials) Register() error {
+	header := map[string]interface{}{
+		"device_id": 0, "install_id": 0, "aid": AppID,
+		"app_name": "oime", "version_code": 100311008,
+		"version_name": "1.3.11", "manifest_version_code": 100311008,
+		"update_version_code": 100311008, "channel": "official",
+		"package": "com.bytedance.android.doubaoime",
+		"device_platform": "android", "os": "android", "os_api": "28",
+		"os_version": "9", "device_type": "Redmi Note 7",
+		"device_brand": "xiaomi", "device_model": "Redmi Note 7",
+		"resolution": "1080*2340", "dpi": "440", "language": "zh",
+		"timezone": 8, "access": "wifi",
+		"rom": "PKQ1.181121.001", "rom_version": "PKQ1.181121.001",
+		"openudid": c.OpenUDID, "clientudid": c.ClientUDID,
+		"cdid": c.CDID, "region": "CN", "tz_name": "Asia/Shanghai",
+		"tz_offset": 28800, "sim_region": "cn", "carrier_region": "cn",
+		"cpu_abi": "arm64-v8a", "build_serial": "unknown",
+		"not_request_sender": 0, "sig_hash": "", "google_aid": "",
+		"mc": "", "serial_number": "",
+	}
+	body := map[string]interface{}{
+		"magic_tag": "ss_app_log",
+		"header":    header,
+		"_gen_time": time.Now().UnixMilli(),
+	}
+
+	params := url.Values{}
+	params.Set("device_platform", "android")
+	params.Set("os", "android")
+	params.Set("ssmix", "a")
+	params.Set("_rticket", fmt.Sprintf("%d", time.Now().UnixMilli()))
+	params.Set("cdid", c.CDID)
+	params.Set("aid", fmt.Sprintf("%d", AppID))
+	params.Set("app_name", "oime")
+	params.Set("version_code", "100311008")
+	params.Set("version_name", "1.3.11")
+	params.Set("channel", "official")
+	params.Set("ac", "wifi")
+	params.Set("resolution", "1080*2340")
+	params.Set("dpi", "440")
+	params.Set("device_type", "Redmi Note 7")
+	params.Set("device_brand", "xiaomi")
+	params.Set("language", "zh")
+	params.Set("os_api", "28")
+	params.Set("os_version", "9")
+
+	bodyJSON, _ := json.Marshal(body)
+	reqURL := RegisterURL + "?" + params.Encode()
+
+	req, _ := http.NewRequest("POST", reqURL, strings.NewReader(string(bodyJSON)))
+	req.Header.Set("User-Agent", ua())
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("http post: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(resp.Body)
+	var result struct {
+		DeviceID  int `json:"device_id"`
+		InstallID int `json:"install_id"`
+	}
+	if err := json.Unmarshal(respBody, &result); err != nil {
+		return fmt.Errorf("parse body=%s: %w", string(respBody), err)
+	}
+	if result.DeviceID == 0 {
+		return fmt.Errorf("register failed: body=%s", string(respBody))
+	}
+
+	c.DeviceID = fmt.Sprintf("%d", result.DeviceID)
+	c.InstallID = fmt.Sprintf("%d", result.InstallID)
+	return nil
+}
+
+func (c *DeviceCredentials) GetToken() error {
+	if c.DeviceID == "" {
+		return fmt.Errorf("device_id is empty")
+	}
+
+	params := url.Values{}
+	params.Set("device_platform", "android")
+	params.Set("os", "android")
+	params.Set("ssmix", "a")
+	params.Set("_rticket", fmt.Sprintf("%d", time.Now().UnixMilli()))
+	params.Set("cdid", c.CDID)
+	params.Set("channel", "official")
+	params.Set("aid", fmt.Sprintf("%d", AppID))
+	params.Set("app_name", "oime")
+	params.Set("version_code", "100311008")
+	params.Set("version_name", "1.3.11")
+	params.Set("device_id", c.DeviceID)
+
+	bodyStr := "body=null"
+	h := md5.Sum([]byte(bodyStr))
+	stub := strings.ToUpper(hex.EncodeToString(h[:]))
+
+	reqURL := SettingsURL + "?" + params.Encode()
+	req, _ := http.NewRequest("POST", reqURL, strings.NewReader(bodyStr))
+	req.Header.Set("User-Agent", ua())
+	req.Header.Set("x-ss-stub", stub)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("http post: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(resp.Body)
+	var result struct {
+		Data struct {
+			Settings struct {
+				AsrConfig struct {
+					AppKey string `json:"app_key"`
+				} `json:"asr_config"`
+			} `json:"settings"`
+		} `json:"data"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(respBody, &result); err != nil {
+		return fmt.Errorf("parse body=%s: %w", string(respBody), err)
+	}
+	if result.Data.Settings.AsrConfig.AppKey == "" {
+		return fmt.Errorf("no app_key: message=%s body=%s", result.Message, string(respBody))
+	}
+
+	c.Token = result.Data.Settings.AsrConfig.AppKey
+	return nil
+}
